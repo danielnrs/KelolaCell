@@ -1,0 +1,333 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum ProductType {
+  ACCESSORY
+  HANDPHONE
+  SPAREPART
+}
+
+enum PhoneCondition {
+  NEW
+  USED
+}
+
+enum PhoneUnitStatus {
+  PENDING_VERIFICATION
+  AVAILABLE
+  SOLD
+  RETURNED
+}
+
+enum StockInStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PaymentMethod {
+  CASH
+  QRIS
+  TRANSFER
+}
+
+enum RepairStatus {
+  QUEUED
+  IN_PROGRESS
+  WAITING_PART
+  COMPLETED
+  PICKED_UP
+  CANCELLED
+}
+
+enum RepairPaymentStatus {
+  UNPAID
+  PAID
+}
+
+enum InventoryAction {
+  STOCK_IN_PENDING
+  STOCK_IN_VERIFIED
+  STOCK_IN_REJECTED
+  SALE
+  REPAIR_USE
+  ADJUSTMENT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  email        String?  @unique
+  passwordHash String
+  role         Role     @default(STAFF)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  stockInsCreated    StockIn[]      @relation("StockInCreatedBy")
+  stockInsVerified   StockIn[]      @relation("StockInVerifiedBy")
+  phoneUnitsCreated  PhoneUnit[]    @relation("PhoneUnitCreatedBy")
+  phoneUnitsVerified PhoneUnit[]    @relation("PhoneUnitVerifiedBy")
+  sales              Sale[]         @relation("SaleCashier")
+  repairsCreated     RepairTicket[] @relation("RepairCreatedBy")
+  repairsHandled     RepairTicket[] @relation("RepairTechnician")
+  inventoryLogs      InventoryLog[] @relation("InventoryLogActor")
+}
+
+model StoreSetting {
+  id             String   @id @default("default")
+  storeName      String   @default("KelolaCell")
+  address        String   @default("")
+  whatsappNumber String   @default("")
+  warrantyNote   String   @default("Barang yang sudah dibeli tidak dapat dikembalikan kecuali ada perjanjian garansi.")
+  receiptFooter  String   @default("Terima kasih telah berbelanja di konter kami.")
+  updatedAt      DateTime @updatedAt
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  products Product[]
+}
+
+model Product {
+  id         String      @id @default(cuid())
+  sku        String      @unique
+  name       String
+  brand      String?
+  type       ProductType @default(ACCESSORY)
+  categoryId String
+  costPrice  Int         @default(0)
+  sellPrice  Int         @default(0)
+  stock      Int         @default(0)
+  minStock   Int         @default(5)
+  isActive   Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  category      Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  phoneUnits    PhoneUnit[]
+  stockInItems  StockInItem[]
+  saleItems     SaleItem[]
+  repairParts   RepairPart[]
+  inventoryLogs InventoryLog[]
+
+  @@index([categoryId])
+  @@index([type])
+  @@index([name])
+}
+
+model PhoneUnit {
+  id            String          @id @default(cuid())
+  productId     String
+  imei          String          @unique
+  imei2         String?
+  color         String?
+  storage       String?
+  condition     PhoneCondition  @default(NEW)
+  costPrice     Int?
+  sellPrice     Int?
+  status        PhoneUnitStatus @default(PENDING_VERIFICATION)
+  notes         String?
+  stockInItemId String?
+  createdById   String
+  verifiedById  String?
+  verifiedAt    DateTime?
+  soldAt        DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  stockInItem   StockInItem?   @relation(fields: [stockInItemId], references: [id], onDelete: SetNull)
+  createdBy     User           @relation("PhoneUnitCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  verifiedBy    User?          @relation("PhoneUnitVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  saleItem      SaleItem?
+  inventoryLogs InventoryLog[]
+
+  @@index([productId, status])
+  @@index([status])
+  @@index([stockInItemId])
+}
+
+model StockIn {
+  id           String        @id @default(cuid())
+  referenceNo  String        @unique
+  supplierName String?
+  notes        String?
+  status       StockInStatus @default(PENDING)
+  totalCost    Int?
+  createdById  String
+  verifiedById String?
+  verifiedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  createdBy  User          @relation("StockInCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  verifiedBy User?         @relation("StockInVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  items      StockInItem[]
+
+  @@index([status, createdAt])
+  @@index([createdById])
+}
+
+model StockInItem {
+  id        String   @id @default(cuid())
+  stockInId String
+  productId String
+  quantity  Int
+  unitCost  Int?
+  sellPrice Int?
+  notes     String?
+  createdAt DateTime @default(now())
+
+  stockIn    StockIn     @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  phoneUnits PhoneUnit[]
+
+  @@index([stockInId])
+  @@index([productId])
+}
+
+model Sale {
+  id            String        @id @default(cuid())
+  invoiceNo     String        @unique
+  customerName  String?
+  customerPhone String?
+  paymentMethod PaymentMethod @default(CASH)
+  subtotal      Int
+  discount      Int           @default(0)
+  totalAmount   Int
+  totalCost     Int
+  netProfit     Int
+  paidAmount    Int
+  changeAmount  Int           @default(0)
+  notes         String?
+  cashierId     String
+  createdAt     DateTime      @default(now())
+
+  cashier User       @relation("SaleCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  items   SaleItem[]
+
+  @@index([createdAt])
+  @@index([cashierId])
+  @@index([paymentMethod])
+}
+
+model SaleItem {
+  id           String   @id @default(cuid())
+  saleId       String
+  productId    String
+  phoneUnitId  String?  @unique
+  productName  String
+  imeiSnapshot String?
+  quantity     Int      @default(1)
+  costPrice    Int
+  unitPrice    Int
+  subtotal     Int
+  profit       Int
+  createdAt    DateTime @default(now())
+
+  sale      Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  phoneUnit PhoneUnit? @relation(fields: [phoneUnitId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model RepairTicket {
+  id               String              @id @default(cuid())
+  ticketNo         String              @unique
+  customerName     String
+  customerWhatsapp String
+  deviceBrand      String
+  deviceModel      String
+  deviceImei       String?
+  complaint        String
+  accessories      String?
+  estimatedCost    Int                 @default(0)
+  serviceFee       Int                 @default(0)
+  partsTotal       Int                 @default(0)
+  partsCostTotal   Int                 @default(0)
+  finalCost        Int                 @default(0)
+  netProfit        Int                 @default(0)
+  status           RepairStatus        @default(QUEUED)
+  paymentStatus    RepairPaymentStatus @default(UNPAID)
+  paymentMethod    PaymentMethod?
+  technicianNotes  String?
+  createdById      String
+  technicianId     String?
+  completedAt      DateTime?
+  paidAt           DateTime?
+  pickedUpAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  createdBy  User         @relation("RepairCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  technician User?        @relation("RepairTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  parts      RepairPart[]
+
+  @@index([status, createdAt])
+  @@index([paymentStatus, paidAt])
+  @@index([createdById])
+  @@index([technicianId])
+}
+
+model RepairPart {
+  id             String   @id @default(cuid())
+  repairTicketId String
+  productId      String?
+  partName       String
+  quantity       Int      @default(1)
+  costPrice      Int      @default(0)
+  sellPrice      Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  product      Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([repairTicketId])
+  @@index([productId])
+}
+
+model InventoryLog {
+  id             String          @id @default(cuid())
+  productId      String
+  phoneUnitId    String?
+  imei           String?
+  action         InventoryAction
+  quantityChange Int
+  stockBefore    Int?
+  stockAfter     Int?
+  referenceType  String?
+  referenceNo    String?
+  notes          String?
+  actorId        String
+  createdAt      DateTime        @default(now())
+
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  phoneUnit PhoneUnit? @relation(fields: [phoneUnitId], references: [id], onDelete: SetNull)
+  actor     User       @relation("InventoryLogActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([productId, createdAt])
+  @@index([phoneUnitId])
+  @@index([imei])
+  @@index([createdAt])
+}
